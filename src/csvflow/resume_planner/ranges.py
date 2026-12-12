@@ -1,5 +1,5 @@
 """Range arithmetic for resumable CSV imports."""
-from .contracts import ResumePlan, ResumeRange
+from .contracts import ResumeRange
 
 
 def bounds(ranges):

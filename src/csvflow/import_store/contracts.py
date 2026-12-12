@@ -17,6 +17,7 @@ class StreamState:
     quoted: bool
     quote_pending: bool
     revision: int
+    strategy: str = "B"
 
     def payload(self):
         return {
@@ -26,6 +27,7 @@ class StreamState:
             "quoted": self.quoted,
             "quote_pending": self.quote_pending,
             "revision": self.revision,
+            "strategy": self.strategy,
         }
 
 
@@ -60,3 +62,17 @@ class Lease:
 
     def payload(self):
         return {"lease_id": self.lease_id, "session_id": self.session_id, "generation": self.generation}
+
+
+@dataclass(frozen=True)
+class RepairFragment:
+    start: int
+    end: int
+    data: bytes
+
+    @property
+    def length(self) -> int:
+        return self.end - self.start
+
+    def payload(self) -> dict[str, Any]:
+        return {"start": self.start, "end": self.end, "length": self.length, "data_hex": self.data.hex()}

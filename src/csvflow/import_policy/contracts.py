@@ -12,12 +12,14 @@ class ImportPlan:
     gaps: tuple
     repair_ranges: tuple
     digest: str
+    strategy: str = "B"
 
     def payload(self) -> dict[str, Any]:
         return {
             "mode": self.mode,
             "active": self.active,
             "complete": self.complete,
+            "strategy": self.strategy,
             "rows": [row.payload() for row in self.rows],
             "gaps": [fault.payload() for fault in self.gaps],
             "repair_ranges": [item.payload() for item in self.repair_ranges],

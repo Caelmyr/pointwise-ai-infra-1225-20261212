@@ -1,5 +1,5 @@
 """Chunk helpers for CSV scanning."""
-from .contracts import CsvRecord, StreamFault
+from .contracts import StreamFault
 from .scanner import MultilineCsvScanner
 
 

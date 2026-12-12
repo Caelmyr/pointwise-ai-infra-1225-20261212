@@ -1,9 +1,22 @@
-"""Baseline all-or-nothing CSV import."""
+"""CSV import adoption policies.
+
+Strategy A ("partial") adopts every valid row immediately and publishes a
+partial snapshot whose gaps name the bad-record byte ranges; repair requests
+target exactly those records.
+
+Strategy B ("withheld") keeps the previous complete snapshot: a batch with any
+fault publishes nothing new and asks for a single suffix repair starting at the
+first bad record and covering the rest of the batch.
+"""
 from hashlib import sha256
 
-from csvflow.resume_planner import suffix_repair
+from csvflow.record_scanner import StreamFault
+from csvflow.resume_planner import suffix_repair, targeted_repair
 
 from .contracts import ImportPlan, ImportStats
+
+
+POLICIES = ("A", "B")
 
 
 def snapshot_digest(rows) -> str:
@@ -14,10 +27,36 @@ def snapshot_digest(rows) -> str:
     return sha256(material.encode()).hexdigest()
 
 
-def plan_complete_import(header, rows, faults, pending, position, previous=""):
+def partial_snapshot_digest(rows, gaps) -> str:
+    gap_material = ";".join(f"{fault.start}:{fault.end}:{fault.reason}" for fault in gaps)
+    return sha256(("partial:" + snapshot_digest(rows) + "|" + gap_material).encode()).hexdigest()
+
+
+def _pending_gap(pending, position):
+    if not pending:
+        return ()
+    return (StreamFault(position, position + len(pending), "unfinished-record"),)
+
+
+def plan_complete_import(header, rows, faults, pending, position, previous="", *, strategy="B"):
+    if strategy not in POLICIES:
+        raise ValueError("strategy must be 'A' or 'B'")
     clean = bool(header) and not faults and not pending
     if clean:
-        return ImportPlan("complete", True, True, tuple(rows), (), (), snapshot_digest(rows))
+        return ImportPlan("complete", True, True, tuple(rows), (), (), snapshot_digest(rows), strategy)
+    gaps = tuple(sorted(faults, key=lambda fault: (fault.start, fault.end))) + _pending_gap(pending, position)
+    if strategy == "A":
+        repair_ranges = targeted_repair(faults)
+        return ImportPlan(
+            "partial",
+            True,
+            False,
+            tuple(rows),
+            gaps,
+            repair_ranges,
+            partial_snapshot_digest(rows, gaps),
+            strategy,
+        )
     return ImportPlan(
         "withheld",
         False,
@@ -26,6 +65,7 @@ def plan_complete_import(header, rows, faults, pending, position, previous=""):
         tuple(faults),
         suffix_repair(faults, position),
         previous,
+        strategy,
     )
 
 
@@ -92,7 +132,7 @@ def active_row_ids(plan):
 
 
 def status_record(plan):
-    return {"coverage":coverage_label(plan),"rows":row_count(plan),"repair":len(plan.repair_ranges),"complete":plan_is_complete(plan)}
+    return {"coverage": coverage_label(plan), "rows": row_count(plan), "repair": len(plan.repair_ranges), "complete": plan_is_complete(plan)}
 
 
 def can_replace(plan, current_digest):
@@ -100,9 +140,9 @@ def can_replace(plan, current_digest):
 
 
 def missing_row_ids(plan, expected):
-    present={row.row_id for row in plan.rows}
+    present = {row.row_id for row in plan.rows}
     return tuple(row_id for row_id in expected if row_id not in present)
 
 
 def plan_payload(plan):
-    return {"digest":plan.digest,"mode":plan.mode,"rows":active_row_ids(plan),"gaps":gap_ranges(plan)}
+    return {"digest": plan.digest, "mode": plan.mode, "rows": active_row_ids(plan), "gaps": gap_ranges(plan)}
