@@ -1,0 +1,5 @@
+services:
+  app:
+    build: {context: .}
+    ports: ["24545:24545"]
+    environment: {PYTHONPATH: /app/src}
